@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DOC to CLASSCARD 변환기</title>
+  
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/feather-icons"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+  <style>
+    /* Custom simple animations */
+    @keyframes pulse-soft {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.7; }
+    }
+    .animate-pulse-soft {
+      animation: pulse-soft 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-50 p-8 font-sans text-slate-800">
+
+  <div class="max-w-4xl mx-auto space-y-8">
+    
+    <!-- Header -->
+    <div class="text-center space-y-2">
+      <h1 class="text-3xl font-bold text-slate-900 tracking-tight">DOC to CLASSCARD 변환기</h1>
+      <p class="text-slate-500">선생님께서 가지고 계신 그 문서파일을 CLASSCARD 형식으로 변환해드립니다.</p>
+    </div>
+
+    <!-- API Key Configuration -->
+    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+      <div class="flex items-center gap-3 mb-4">
+        <i data-feather="settings" class="w-5 h-5 text-indigo-500"></i>
+        <h2 class="text-lg font-semibold">Gemini Configuration</h2>
+      </div>
+      <div class="space-y-4">
+        <input
+          type="password"
+          id="apiKeyInput"
+          placeholder="Enter Gemini API Key..."
+          class="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
+        />
+        <select
+          disabled
+          class="w-full px-4 py-2 bg-slate-100 border border-slate-200 rounded-lg focus:outline-none transition-all text-slate-500 cursor-not-allowed"
+        >
+          <option value="gemini-3-flash-preview">Gemini 3 Flash (Preview)</option>
+        </select>
+      </div>
+      <p class="text-xs text-slate-400 mt-2">Your API key is only used locally in your browser.</p>
+    </div>
+
+    <!-- Upload & Settings Zone -->
+    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-6">
+      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <h2 class="text-lg font-semibold flex items-center gap-2">
+          <i data-feather="upload" class="w-5 h-5 text-indigo-500"></i> Upload Files
+        </h2>
+        
+        <div class="flex flex-col gap-2">
+          <!-- Set Selection Toggle -->
+          <div class="flex items-center gap-3 bg-slate-100 p-1.5 rounded-lg self-end">
+            <span class="text-sm font-medium text-slate-500 pl-2">세트 선택:</span>
+            <button id="btnSetWord" class="toggle-btn bg-white shadow-sm text-indigo-600 px-4 py-1.5 rounded-md text-sm font-medium transition-all" onclick="updateSelection('word')">단어</button>
+            <button id="btnSetSentence" class="toggle-btn text-slate-500 hover:text-slate-700 px-4 py-1.5 rounded-md text-sm font-medium transition-all" onclick="updateSelection('sentence')">문장</button>
+          </div>
+
+          <!-- Language Toggle -->
+          <div class="flex items-center gap-3 bg-slate-100 p-1.5 rounded-lg self-end">
+            <span class="text-sm font-medium text-slate-500 pl-2">의미 선택:</span>
+            <button id="btnLangKorean" class="toggle-btn bg-white shadow-sm text-indigo-600 px-4 py-1.5 rounded-md text-sm font-medium transition-all" onclick="updateLanguage('korean')">한글</button>
+            <button id="btnLangEnglish" class="toggle-btn text-slate-500 hover:text-slate-700 px-4 py-1.5 rounded-md text-sm font-medium transition-all" onclick="updateLanguage('english')">영어</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Drag & Drop Area -->
+      <div
+        id="dropZone"
+        class="border-2 border-dashed border-slate-300 hover:border-indigo-400 hover:bg-slate-50 rounded-xl p-12 text-center cursor-pointer transition-all"
+        onclick="document.getElementById('fileInput').click()"
+      >
+        <input type="file" id="fileInput" class="hidden" multiple accept=".docx,.xlsx,.xls" />
+        <div class="w-16 h-16 mx-auto bg-indigo-100 rounded-full flex items-center justify-center mb-4 text-indigo-600">
+          <i data-feather="upload" class="w-8 h-8"></i>
+        </div>
+        <p class="text-lg font-medium text-slate-700">Drag & Drop MS-Word or MS-Excel File here</p>
+        <p class="text-sm text-slate-400 mt-2">Supports .docx, .xlsx, .xls</p>
+      </div>
+      
+      <p id="errorText" class="text-red-500 text-sm flex items-center gap-1 hidden">
+        <i data-feather="alert-circle" class="w-4 h-4"></i> <span id="errorMessage"></span>
+      </p>
+    </div>
+
+    <!-- Results / Output List -->
+    <div id="resultsContainer" class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 hidden">
+      <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+        <i data-feather="file-text" class="w-5 h-5 text-indigo-500"></i> Output Files
+      </h2>
+      <div id="filesList" class="space-y-3">
+        <!-- Dynamically injected file entries will go here -->
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // Initialize icons
+    feather.replace();
+
+    // App State
+    const state = {
+      setSelection: 'word', // 'word' | 'sentence'
+      meaningLanguage: 'korean', // 'korean' | 'english'
+      files: [],
+      model: 'gemini-3-flash-preview'
+    };
+
+    // DOM Elements
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const errorText = document.getElementById('errorText');
+    const errorMessage = document.getElementById('errorMessage');
+    const resultsContainer = document.getElementById('resultsContainer');
+    const filesList = document.getElementById('filesList');
+    const apiKeyInput = document.getElementById('apiKeyInput');
+
+    // UI Toggles Update Functions
+    function updateSelection(selection) {
+      state.setSelection = selection;
+      document.getElementById('btnSetWord').className = `px-4 py-1.5 rounded-md text-sm font-medium transition-all ${selection === 'word' ? 'bg-white shadow-sm text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`;
+      document.getElementById('btnSetSentence').className = `px-4 py-1.5 rounded-md text-sm font-medium transition-all ${selection === 'sentence' ? 'bg-white shadow-sm text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`;
+    }
+
+    function updateLanguage(lang) {
+      state.meaningLanguage = lang;
+      document.getElementById('btnLangKorean').className = `px-4 py-1.5 rounded-md text-sm font-medium transition-all ${lang === 'korean' ? 'bg-white shadow-sm text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`;
+      document.getElementById('btnLangEnglish').className = `px-4 py-1.5 rounded-md text-sm font-medium transition-all ${lang === 'english' ? 'bg-white shadow-sm text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`;
+    }
+
+    // Drag & Drop Event Listeners
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-indigo-500', 'bg-indigo-50');
+      dropZone.classList.remove('border-slate-300');
+    });
+
+    dropZone.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-indigo-500', 'bg-indigo-50');
+      dropZone.classList.add('border-slate-300');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-indigo-500', 'bg-indigo-50');
+      dropZone.classList.add('border-slate-300');
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        handleFiles(Array.from(e.dataTransfer.files));
+      }
+    });
+
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files.length > 0) {
+        handleFiles(Array.from(e.target.files));
+      }
+    });
+
+    function showError(msg) {
+      if (msg) {
+        errorMessage.innerText = msg;
+        errorText.classList.remove('hidden');
+      } else {
+        errorText.classList.add('hidden');
+      }
+    }
+
+    // Core Processing Functions
+    async function readFileContent(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+          try {
+            const arrayBuffer = e.target.result;
+            let text = '';
+            
+            if (file.name.endsWith('.docx')) {
+              if (!window.mammoth) throw new Error("Mammoth library not loaded");
+              const result = await window.mammoth.extractRawText({ arrayBuffer });
+              text = result.value;
+            } else if (file.name.match(/\.xlsx?$/)) {
+              if (!window.XLSX) throw new Error("SheetJS library not loaded");
+              const data = new Uint8Array(arrayBuffer);
+              const workbook = window.XLSX.read(data, { type: 'array' });
+              workbook.SheetNames.forEach(sheetName => {
+                const worksheet = workbook.Sheets[sheetName];
+                text += window.XLSX.utils.sheet_to_csv(worksheet) + '\n';
+              });
+            } else {
+              reject(new Error("Unsupported file format. Please use .docx or .xlsx"));
+              return;
+            }
+            resolve(text);
+          } catch (err) {
+            reject(err);
+          }
+        };
+        reader.onerror = (error) => reject(error);
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    async function callGeminiAPI(rawText) {
+      const apiKey = apiKeyInput.value.trim();
+      if (!apiKey) throw new Error("API Key is required.");
+      
+      const targetMeaning = state.meaningLanguage === 'korean' ? "Korean meanings" : "English meanings";
+      const discardMeaning = state.meaningLanguage === 'korean' ? "English meanings" : "Korean meanings";
+      
+      let systemPrompt = "";
+
+      if (state.setSelection === 'word') {
+        systemPrompt = `You are an expert data extractor and formatter for English education materials.
+Your task is to take raw, messy text extracted from a Word Document or Excel file and format it perfectly into a tab-separated vocabulary list.
+
+RULES:
+1. Analyze the document to identify logical groups or sections. This could be "DAY XX", "Unit XX", document titles, or section numbers (like "18", "19", "20" from a test paper). Use the most logical grouping header you find.
+2. For the 'Meaning', extract ONLY the ${targetMeaning}. If the text is bilingual, you MUST explicitly separate them and completely remove/ignore the ${discardMeaning}.
+3. Part of Speech (POS) Rules - CRITICAL:
+   - Case A (No POS in source): If the source text does NOT have POS tags, you MUST infer it and use Korean short forms wrapped in brackets: [명], [동], [형], [부], [대], [전], [접], [숙] etc. (Format: word\\t[동] meaning).
+   - Case B (English POS in source): If the source text ALREADY HAS English POS tags (like n., v., adj., adv.), use them EXACTLY as they are WITHOUT brackets, followed by a space and the meaning. (Format: word\\tn. meaning)
+   - Case C (Korean POS in source): If the source text already has Korean POS tags, keep them wrapped in brackets.
+4. Provide ONLY the formatted text extracted from the source. DO NOT output example words not in the source text.
+5. Ensure there is a real tab character (\\t) separating the English word and the meaning block.
+
+EXAMPLE OUTPUT FORMAT:
+[Group Header, e.g., "Unit 01" or "18"]
+predict\t[동] 예언하다, 예측하다
+successful\tadj. 성공적인
+fossil\tn. 화석`;
+      } else {
+        systemPrompt = `You are an expert data extractor and formatter for English education materials.
+Your task is to take raw, messy text extracted from a Word Document or Excel file and format it perfectly into a tab-separated sentence list.
+
+RULES:
+1. Analyze the document to identify logical groups or sections. This could be "DAY XX", "Unit XX", document titles, or section numbers. Use the most logical grouping header you find.
+2. Identify full sentences (not just isolated vocabulary words) and their translations.
+3. For the 'Translation/Meaning', extract ONLY the ${targetMeaning}. If the text is bilingual, you MUST explicitly separate them and completely remove/ignore the ${discardMeaning}.
+4. Provide ONLY the formatted text extracted from the source. DO NOT generate new sentences not found in the text.
+5. Format MUST be strictly: English Sentence\\tTranslation. Ensure there is a real tab character (\\t) separating them.
+
+EXAMPLE OUTPUT FORMAT:
+[Group Header, e.g., "Unit 01" or "Lesson 1"]
+I have a dream today.\t나는 오늘 꿈이 있습니다.
+This is an example sentence.\t이것은 예문입니다.`;
+      }
+
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${state.model}:generateContent?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ parts: [{ text: `Extract and format this raw document text:\n\n${rawText}` }] }],
+          generationConfig: { temperature: 0.1 }
+        })
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error?.message || "Failed to fetch from Gemini");
+      }
+
+      const data = await response.json();
+      return data.candidates[0].content.parts[0].text;
+    }
+
+    async function handleFiles(selectedFiles) {
+      if (!apiKeyInput.value.trim()) {
+        showError("Please enter your Gemini API Key first to process files.");
+        return;
+      }
+      showError('');
+      
+      for (const file of selectedFiles) {
+        const fileId = Math.random().toString(36).substring(7);
+        const fileEntry = { id: fileId, name: file.name, status: 'processing', data: null, error: null, copied: false };
+        state.files.push(fileEntry);
+        renderFiles();
+        
+        try {
+          const rawText = await readFileContent(file);
+          const formattedData = await callGeminiAPI(rawText);
+          
+          const index = state.files.findIndex(f => f.id === fileId);
+          if (index !== -1) {
+            state.files[index].status = 'completed';
+            state.files[index].data = formattedData.trim();
+          }
+        } catch (err) {
+          console.error(err);
+          const index = state.files.findIndex(f => f.id === fileId);
+          if (index !== -1) {
+            state.files[index].status = 'error';
+            state.files[index].error = err.message;
+          }
+        }
+        renderFiles();
+      }
+    }
+
+    function renderFiles() {
+      if (state.files.length === 0) {
+        resultsContainer.classList.add('hidden');
+        return;
+      }
+      
+      resultsContainer.classList.remove('hidden');
+      filesList.innerHTML = state.files.map(file => `
+        <div class="flex items-center justify-between p-4 bg-slate-50 rounded-xl border border-slate-100">
+          <div class="flex items-center gap-3">
+            <i data-feather="file-text" class="w-5 h-5 text-slate-400"></i>
+            <span class="font-medium text-slate-700">${file.name}</span>
+            ${file.status === 'processing' ? `<span class="text-xs px-2 py-1 bg-amber-100 text-amber-700 rounded-full animate-pulse-soft">Processing...</span>` : ''}
+            ${file.status === 'error' ? `<span class="text-xs px-2 py-1 bg-red-100 text-red-700 rounded-full" title="${file.error}">Error</span>` : ''}
+          </div>
+          
+          ${file.status === 'completed' ? `
+            <button
+              onclick="handleCopy('${file.id}')"
+              class="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                file.copied 
+                ? 'bg-green-100 text-green-700' 
+                : 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm'
+              }"
+            >
+              <i data-feather="${file.copied ? 'check-circle' : 'copy'}" class="w-4 h-4"></i>
+              ${file.copied ? 'Copied!' : 'Copy Table (Ctrl+C)'}
+            </button>
+          ` : ''}
+        </div>
+      `).join('');
+      
+      feather.replace(); // Re-initialize icons for newly added elements
+    }
+
+    // Clipboard Fallback & Execution
+    async function handleCopy(id) {
+      const file = state.files.find(f => f.id === id);
+      if (!file || !file.data) return;
+
+      const executeFallback = (textToCopy) => {
+        const textArea = document.createElement("textarea");
+        textArea.value = textToCopy;
+        textArea.style.position = "fixed"; 
+        textArea.style.left = "-999999px";
+        textArea.style.top = "-999999px";
+        document.body.appendChild(textArea);
+        textArea.focus();
+        textArea.select();
+        
+        const successful = document.execCommand('copy');
+        textArea.remove();
+        
+        if (!successful) throw new Error("Fallback copy command failed");
+      };
+
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          try {
+            await navigator.clipboard.writeText(file.data);
+          } catch (err) {
+            console.warn("Modern clipboard API blocked, switching to fallback.", err.message);
+            executeFallback(file.data);
+          }
+        } else {
+          executeFallback(file.data);
+        }
+        
+        // Temporarily show copied state
+        file.copied = true;
+        renderFiles();
+
+        setTimeout(() => {
+          file.copied = false;
+          renderFiles();
+        }, 2000);
+
+      } catch (err) {
+        console.error("Failed to copy text completely", err);
+        alert("Failed to copy. Your browser might be blocking the action.");
+      }
+    }
+  </script>
+</body>
+</html>
